@@ -55,11 +55,6 @@ cover/
 *.mo
 *.pot
 
-# Django stuff:
-*.log
-local_settings.py
-db.sqlite3
-db.sqlite3-journal
 
 # Flask stuff:
 instance/
@@ -201,37 +196,15 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 
-# Marimo
-marimo/_static/
-marimo/_lsp/
-__marimo__/
-
-
-# Bibtex, pdf and logs
-**/refs*
-logs/stats.csv
-logs/execution.log
-output/pdf/*.pdf
-
-
-# Ollama
-ollama_data/
-
-
 # Temporary files
 tmp/
 temp/
 
-
-# ChromaDB Stuff
-db/
-data/
+# Executable files
+*.exe
 
 # Output
 output/
-
-# Hallucinator
-hallucinator/
 
 # Sf extension
 .sf/
