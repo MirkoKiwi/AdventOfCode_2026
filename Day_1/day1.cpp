@@ -33,7 +33,10 @@ struct IdFreq {
     return ids;
 }
 
-[[nodiscard]] std::optional<std::int64_t> topKProducts(std::vector<std::int64_t> ids, const int64_t kTop) {
+[[nodiscard]] std::optional<std::int64_t> topKProducts(std::vector<std::int64_t> ids, 
+                                                       const int64_t kTop, 
+                                                       const auto comp) {
+
     std::ranges::sort(ids);
 
     std::vector<IdFreq> freqs{};
@@ -50,7 +53,7 @@ struct IdFreq {
         i = j;
     }
 
-    std::ranges::partial_sort(freqs, freqs.begin() + kTop, std::ranges::greater{}, &IdFreq::freq);
+    std::ranges::partial_sort(freqs, freqs.begin() + kTop, comp, &IdFreq::freq);
 
     std::int64_t product { 1 };
     for ( const auto &entry : freqs | std::views::take(kTop) ) {
@@ -70,7 +73,11 @@ int main() {
         return 1;
     }
 
-    const auto result = topKProducts(std::move(*ids), 3);
+    const auto part1 = topKProducts((*ids), 3, std::ranges::greater{});
+    const auto part2 = topKProducts(std::move(*ids), 3, std::ranges::less{});
 
-    std::cout << *result << '\n';
+    std::cout << *part1 << '\n'
+              << *part2 << '\n';
+
+    return 0;
 }
