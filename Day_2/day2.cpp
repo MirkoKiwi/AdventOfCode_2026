@@ -6,6 +6,7 @@
 #include <optional>
 #include <array>
 #include <string>
+#include <string_view>
 
 
 constexpr auto makeColorLut() noexcept {
