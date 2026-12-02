@@ -60,17 +60,56 @@ inline constexpr auto colorLut{makeColorLut()};
 }
 
 
+[[nodiscard]] constexpr std::string rearrange(const std::string_view program) {
+    std::array<std::size_t, 6> counts{};
 
-int main() {
-    const std::filesystem::path fileName { "input.txt" };
-    const auto chars { getChars(fileName) };
+    for ( const char ch : program ) {
+        const int pos { colorLut[static_cast<unsigned char>(ch)] };
+        if ( pos >= 0 ) {
+            ++counts[pos];
+        }
+    }
+
+    constexpr std::array<char, 6> colors{'r', 'o', 'y', 'g', 'b', 'v'};
+    std::string out{};
+    out.reserve(program.size());
+
+    int currPos { 0 };
+    int step    { 6 };
+
+    while ( step >= 1 ) {
+        const int nextPos { (currPos + step) % 6 };
+        
+        if ( counts[nextPos] > 0 ) {
+            out.append(counts[nextPos], colors[nextPos]);
+            counts[nextPos] = 0;
+            currPos = nextPos;
+            step = 5;
+        } 
+        else {
+            --step;
+        }
+    }
+
+    return out;
+}
+
+
+
+int main(int argc, char *argv[]) {
+    const auto exeDir   { std::filesystem::weakly_canonical(argv[0]).parent_path() };
+    const auto fileName { exeDir / "input.txt" };
+    const auto chars    { getChars(fileName) };
     if ( !chars ) {
         std::cerr << "Error opening " << fileName << "\n";
         return 1;
     }
 
     const auto part1 = computeDistance(*chars);
+    const auto part2 = computeDistance(rearrange(*chars));
+
     std::cout << part1 << "\n";
+    std::cout << part2 << "\n";
 
     return 0;
 }
