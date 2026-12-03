@@ -104,6 +104,84 @@
 
 
 
+[[nodiscard]] std::uint64_t shiftRight(
+        const std::span<const std::uint64_t> row,
+        const std::size_t idx,
+        const std::size_t ws,
+        const unsigned bs
+    ) noexcept {
+    
+    if ( !bs ) {
+        return row[idx + ws];
+    }
+
+    return (row[idx + ws] >> bs) | (row[idx + ws + 1] << (64 - bs));
+}
+
+[[nodiscard]] std::uint64_t shiftLeft(
+        const std::span<const std::uint64_t> row,
+        const std::size_t idx,
+        const std::size_t ws,
+        const unsigned bs
+    ) noexcept {
+    
+    if ( !bs ) {
+        return row[idx - ws];
+    }
+    
+    return (row[idx - ws] << bs) | (row[idx - ws - 1] >> (64 - bs));
+}
+
+
+[[nodiscard]] std::int64_t countAllSquares(const std::string_view input) {
+    std::vector<std::string_view> g{};
+    for ( std::size_t pos{0}; pos < input.size(); ) {
+        const auto end  { input.find('\n', pos) };
+        auto       line { end == std::string_view::npos ? input.substr(pos) : input.substr(pos, end - pos) };
+        if ( !line.empty() && line.back() == '\r' ) {
+            line.remove_suffix(1);
+        }
+        if ( !line.empty() && line.front() != '\0' ) {
+            g.emplace_back(line);
+        }
+        if ( end == std::string_view::npos ) {
+            break;
+        }
+        pos = end + 1;
+    }
+
+    const int rows {static_cast<int>(g.size()) };
+    const int cols {rows ? static_cast<int>(g[0].size()) : 0 };
+    if ( !rows || !cols ) {
+        return 0ll;
+    }
+
+    const int    maxSpan { std::min(rows, cols) - 1 };
+    std::int64_t total   { 0ll };
+
+    for ( std::int64_t dr { 0ll }; dr <= maxSpan; ++dr ) {
+        for ( std::int64_t dc { 1ll }; dc <= maxSpan - dr; ++dc ) {
+            const std::int64_t span{dr + dc};
+            
+            for ( std::int64_t r { 0ll }; r < rows - span; ++r ) {
+                for ( std::int64_t c { dr }; c < cols - dc; ++c ) {
+                    if ( g[r][c] == '#' &&
+                         g[r + dr][c + dc] == '#' &&
+                         g[r + dc][c - dr] == '#' &&
+                         g[r + span][c + dc - dr] == '#' ) {
+                        
+                        ++total;
+                    }
+                }
+            }
+        }
+    }
+
+    return total;
+}
+
+
+
 
 int main([[maybe_unused]] int argc, char *argv[]) {
     const auto exeDir   { std::filesystem::weakly_canonical(argv[0]).parent_path() };
@@ -115,10 +193,10 @@ int main([[maybe_unused]] int argc, char *argv[]) {
     }
 
     const auto part1 { countSquares(*chars) };
-    // const auto part2;
+    const auto part2 { countAllSquares(*chars) };
 
     std::cout << part1 << "\n";
-    // std::cout << part2 << "\n";
+    std::cout << part2 << "\n";
 
     return 0;
 }
