@@ -90,6 +90,21 @@
     return total;
 }
 
+
+[[nodiscard]] std::string strip(const std::string_view input) {
+    std::string result {};
+    result.reserve(input.size());
+    
+    for ( std::size_t i { 0ull }; i < input.size(); ++i ) {
+        if ( input[i] != '\r' && input[i] != '\n' && input[i] != '\t' ) {
+            result.push_back(input[i]);
+        }
+    }
+
+    return result;
+}
+
+
 int main([[maybe_unused]] int argc, char* argv[]) {
     const auto exeDir   { std::filesystem::weakly_canonical(argv[0]).parent_path() };
     const auto fileName { exeDir / "input.txt" };
@@ -100,10 +115,10 @@ int main([[maybe_unused]] int argc, char* argv[]) {
     }
 
     const auto part1{totalInstructions(*chars)};
-    // const auto part2 {  };
+    const auto part2{totalInstructions(strip(*chars)) };
 
     std::cout << part1 << "\n";
-    // std::cout << part2 << "\n";
+    std::cout << part2 << "\n";
 
     return 0;
 }
