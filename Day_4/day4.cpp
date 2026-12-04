@@ -26,34 +26,32 @@
 }
 
 
-[[nodiscard]] std::size_t minPeriod(const std::string_view &line) noexcept {
-    const std::size_t n { line.size() };
+[[nodiscard]] std::size_t minPeriod(const std::string_view line) {
+    const std::size_t n{line.size()};
+
+    std::string expected(n / 2, '?');
 
     for ( std::size_t p { 1ull }; p < n; ++p ) {
         const std::size_t limit { std::min(p, n - p) };
+        std::copy_n(line.data(), limit, expected.data());
         bool valid { true };
 
-        for ( std::size_t r { 0ull }; r < limit; ++r ) {
-            char expected { '?' };
+        for ( std::size_t i { p }, r { 0ull }; i < n; ++i ) {
+            const char ch { line[i] };
 
-            for ( std::size_t i { r }; i < n; i += p ) {
-                const char ch { line[i] };
+            if ( ch != '?' ) {
+                char &known { expected[r] };
                 
-                if ( ch == '?' ) {
-                    continue;
-                }
-                
-                if ( expected == '?' ) {
-                    expected = ch;
+                if ( known == '?' ) {
+                    known = ch;
                 } 
-                else if ( expected != ch ) {
+                else if ( known != ch ) {
                     valid = false;
                     break;
                 }
             }
-
-            if ( !valid ) {
-                break;
+            if ( ++r == p ) {
+                r = 0;
             }
         }
 
