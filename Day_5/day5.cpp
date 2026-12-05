@@ -171,18 +171,22 @@ struct Button {
 
 
 
-[[nodiscard]] std::uint64_t getReachableSum(std::string_view input, int maxPresses = 3) {
+[[nodiscard]] std::uint64_t getReachableSum(std::string_view input, std::optional<std::size_t> maxPresses, std::optional<std::uint64_t> maxVal) {
     const std::vector<Button> buttons{ parseButtons(input) };
 
     std::unordered_set<std::uint64_t> visited{ 0ull };
-    std::vector<std::uint64_t> edge{ 0ull};
+    std::vector<std::uint64_t> edge{ 0ull };
 
-    for ( std::size_t step{ 0ull }; step < static_cast<std::size_t>(maxPresses); ++step ) {
+    for ( std::size_t step{ 0ull }; !edge.empty() && (!maxPresses || step < *maxPresses); ++step ) {
         std::vector<std::uint64_t> nextEdge;
 
         for ( const std::uint64_t val : edge ) {
             for ( const Button &btn : buttons ) {
                 const std::uint64_t nextVal{ pressButton(btn, val) };
+
+                if ( maxVal && nextVal > *maxVal ) {
+                    continue;
+                }
                 
                 if ( visited.insert(nextVal).second ) {
                     nextEdge.emplace_back(nextVal);
@@ -202,6 +206,9 @@ struct Button {
 
 
 
+constexpr std::size_t   MICROWAVE_PRESSES { 3ull };
+constexpr std::uint64_t MICROWAVE_MAX_VAL { 9999ull };
+
 
 int main([[maybe_unused]] int argc, char* argv[]) {
     const auto exeDir   { std::filesystem::weakly_canonical(argv[0]).parent_path() };
@@ -212,11 +219,11 @@ int main([[maybe_unused]] int argc, char* argv[]) {
         return 1;
     }
 
-    const auto part1 { getReachableSum(*chars) };
-    // const auto part2 { };
+    const auto part1 { getReachableSum(*chars, MICROWAVE_PRESSES, std::nullopt) };
+    const auto part2 { getReachableSum(*chars, std::nullopt, MICROWAVE_MAX_VAL) };
 
     std::cout << part1 << "\n";
-    // std::cout << part2 << "\n";
+    std::cout << part2 << "\n";
 
     return 0;
 }
