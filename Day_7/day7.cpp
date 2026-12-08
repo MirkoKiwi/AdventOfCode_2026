@@ -10,6 +10,7 @@
 #include <charconv>
 #include <unordered_map>
 #include <vector>
+#include <cmath>
 
 
 
@@ -72,8 +73,8 @@ struct Instruction {
 }
 
 
-[[nodiscard]] std::unordered_map<std::string_view, Instruction> parseInstructions(const std::string_view input) {
-    std::unordered_map<std::string_view, Instruction> instructions;
+[[nodiscard]] std::unordered_map<std::string_view, std::vector<Instruction>> parseInstructions(const std::string_view input) {
+    std::unordered_map<std::string_view, std::vector<Instruction>> instructions;
 
     std::size_t pos{};
     while ( pos < input.size() ) {
@@ -101,7 +102,7 @@ struct Instruction {
         const std::string_view rhs{ line.substr(isPos + 4) };
 
         if ( rhs.starts_with("at ") ) {
-            instructions.emplace(name, Instruction{
+            instructions[name].push_back(Instruction{
                 .type{ InstructionType::At },
                 .point{ parsePoint(rhs.substr(3)) }
             });
@@ -110,7 +111,7 @@ struct Instruction {
             const std::string_view rest{ rhs.substr(8) };
             const std::size_t andPos{ rest.find(" and ") };
             
-            instructions.emplace(name, Instruction{
+            instructions[name].push_back(Instruction{
                 .type{ InstructionType::Between },
                 .a{ rest.substr(0, andPos) },
                 .b{ rest.substr(andPos + 5) }
@@ -119,10 +120,10 @@ struct Instruction {
         else {
             const std::size_t fromPos{ rhs.find(" from ") };
             
-            instructions.emplace(name, Instruction{
-                .type{InstructionType::Offset},
-                .point{parsePoint(rhs.substr(0, fromPos))},
-                .a{rhs.substr(fromPos + 6)}
+            instructions[name].push_back(Instruction{
+                .type{ InstructionType::Offset },
+                .point{ parsePoint(rhs.substr(0, fromPos)) },
+                .a{ rhs.substr(fromPos + 6) }
             });
         }
     }
@@ -133,45 +134,150 @@ struct Instruction {
 
 [[nodiscard]] Point solve(
     std::string_view name,
-    const std::unordered_map<std::string_view, Instruction> &instructions,
+    const std::unordered_map<std::string_view, std::vector<Instruction>> &instructions,
     std::unordered_map<std::string_view, Point> &cache
 ) {
     if ( const auto it{ cache.find(name) }; it != cache.end() ) {
         return it->second;
     }
 
-    const Instruction &instruction{ instructions.at(name)};
-    Point result{};
-
-    switch (instruction.type) {
-        case InstructionType::At: {
-            result = instruction.point;
-            break;
-        }
-        case InstructionType::Offset: {
-            const Point base{ solve(instruction.a, instructions, cache) };
-            
-            result = {.x{base.x + instruction.point.x}, .y{base.y + instruction.point.y}};
-            
-            break;
-        }
-        case InstructionType::Between: {
-            const Point p1{ solve(instruction.a, instructions, cache) };
-            const Point p2{ solve(instruction.b, instructions, cache) };
-
-            result = {.x{(p1.x + p2.x) / 2}, .y{(p1.y + p2.y) / 2}};
-            
-            break;
+    std::unordered_map<std::string_view, std::vector<std::string_view>> adj;
+    for ( const auto &[lhs, list] : instructions ) {
+        for ( const Instruction &inst : list ) {
+            if ( inst.type == InstructionType::Offset ) {
+                adj[lhs].emplace_back(inst.a);
+                adj[inst.a].emplace_back(lhs);
+            } 
+            else if ( inst.type == InstructionType::Between ) {
+                adj[lhs].emplace_back(inst.a);
+                adj[inst.a].emplace_back(lhs);
+                adj[lhs].emplace_back(inst.b);
+                adj[inst.b].emplace_back(lhs);
+            }
         }
     }
 
+    std::unordered_map<std::string_view, std::size_t> varToCol;
+    std::vector<std::string_view> vars;
+
+    varToCol.emplace(name, 0ull);
+    vars.emplace_back(name);
+
+    for ( std::size_t head{}; head < vars.size(); ++head ) {
+        const std::string_view u{ vars[head] };
+        if ( const auto it{ adj.find(u) }; it != adj.end() ) {
+            for ( const std::string_view v : it->second ) {
+                if ( varToCol.emplace(v, vars.size()).second ) {
+                    vars.emplace_back(v);
+                }
+            }
+        }
+    }
+
+    const std::size_t numVars{ vars.size() };
+    std::vector<std::vector<long double>> mat;
+
+    for ( const std::string_view var : vars ) {
+        const auto it{ instructions.find(var) };
+        if ( it == instructions.end() ) {
+            continue;
+        }
+        for ( const Instruction &inst : it->second ) {
+            std::vector<long double> row(numVars + 2ull, 0.0L);
+
+            switch ( inst.type ) {
+                case InstructionType::At:
+                    row[varToCol[var]] += 1.0L;
+                    row[numVars]        = static_cast<long double>(inst.point.x);
+                    row[numVars + 1ull] = static_cast<long double>(inst.point.y);
+                    break;
+                case InstructionType::Offset:
+                    row[varToCol[var]]    += 1.0L;
+                    row[varToCol[inst.a]] -= 1.0L;
+                    row[numVars]           = static_cast<long double>(inst.point.x);
+                    row[numVars + 1ull]    = static_cast<long double>(inst.point.y);
+                    break;
+                case InstructionType::Between:
+                    row[varToCol[var]]    += 2.0L;
+                    row[varToCol[inst.a]] -= 1.0L;
+                    row[varToCol[inst.b]] -= 1.0L;
+                    break;
+            }
+
+            mat.emplace_back(std::move(row));
+        }
+    }
+
+    const std::size_t numRows{ mat.size() };
+    const std::size_t targetCol{ varToCol[name] };
+    std::size_t targetPivotRow{ numRows };
+    std::size_t pivotRow{};
+
+    for ( std::size_t col{}; col < numVars && pivotRow < numRows; ++col ) {
+        std::size_t best{ pivotRow };
+        for ( std::size_t r{ pivotRow + 1ull }; r < numRows; ++r ) {
+            if ( std::abs(mat[r][col]) > std::abs(mat[best][col]) ) {
+                best = r;
+            }
+        }
+        if ( std::abs(mat[best][col]) < 1e-12L ) {
+            continue;
+        }
+
+        std::swap(mat[pivotRow], mat[best]);
+
+        const long double invPivot{ 1.0L / mat[pivotRow][col] };
+        std::vector<std::size_t> nzCols;
+        for ( std::size_t c{}; c < numVars + 2ull; ++c ) {
+            mat[pivotRow][c] *= invPivot;
+            if ( std::abs(mat[pivotRow][c]) > 1e-15L ) {
+                nzCols.push_back(c);
+            } 
+            else {
+                mat[pivotRow][c] = 0.0L;
+            }
+        }
+        mat[pivotRow][col] = 1.0L;
+
+        for ( std::size_t r{}; r < numRows; ++r ) {
+            if ( r == pivotRow ) {
+                continue;
+            }
+            const long double factor{ mat[r][col] };
+            if ( std::abs(factor) < 1e-15L ) {
+                continue;
+            }
+            for ( const std::size_t c : nzCols ) {
+                mat[r][c] -= factor * mat[pivotRow][c];
+            }
+            mat[r][col] = 0.0L;
+        }
+
+        if ( col == targetCol ) {
+            targetPivotRow = pivotRow;
+        }
+        ++pivotRow;
+    }
+
+    if ( targetPivotRow == numRows ) {
+        return {};
+    }
+
+    const Point result{
+        .x{ std::llround(mat[targetPivotRow][numVars]) },
+        .y{ std::llround(mat[targetPivotRow][numVars + 1ull]) }
+    };
     cache.emplace(name, result);
+
     return result;
 }
 
 
 
-constexpr std::string_view ITEM_TO_FIND{ "SHOVEL" };
+namespace Items {
+    constexpr std::string_view SHOVEL{ "SHOVEL" };
+    constexpr std::string_view X{ "X" };
+}
 
 
 int main([[maybe_unused]] int argc, char* argv[]) {
@@ -186,11 +292,11 @@ int main([[maybe_unused]] int argc, char* argv[]) {
     const auto instructions{ parseInstructions(*chars) };
     std::unordered_map<std::string_view, Point> cache;
 
-    const auto part1{ solve(ITEM_TO_FIND, instructions, cache) };
-    // const auto part2{  };
+    const auto part1{ solve(Items::SHOVEL, instructions, cache) };
+    const auto part2{ solve(Items::X, instructions, cache) };
 
     std::cout << part1.x << "," << part1.y << "\n";
-    // std::cout << part2 << "\n";
+    std::cout << part2.x << "," << part2.y << "\n";
 
     return 0;
 }
