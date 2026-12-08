@@ -151,13 +151,15 @@ int main([[maybe_unused]] int argc, char* argv[]) {
         return 1;
     }
 
-    const Params params{ parseParams(*chars) };
+    Params params{ parseParams(*chars) };
 
     const auto part1{ getPassword(params) };
-    // const auto part2{  };
+    
+    params.start += 100'000'000'000'000ull;
+    const auto part2{ getPassword(params) };
 
     std::cout << part1 << "\n";
-    // std::cout << part2 << "\n";
+    std::cout << part2 << "\n";
 
     return 0;
 }
