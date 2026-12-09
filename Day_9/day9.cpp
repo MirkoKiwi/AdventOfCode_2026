@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <charconv>
+#include <vector>
 #include <array>
 
 
@@ -87,7 +88,7 @@ void enqueueEdgeNeighbors(Board &board, std::size_t edge) {
 }
 
 
-[[nodiscard]] bool propagate(Board &board, std::vector<std::size_t> *path) {
+void propagate(Board &board) {
     for ( std::size_t head{}; head < board.queue.size(); ++head ) {
         const std::size_t idx{ board.queue[head] };
         board.inQueue[idx] = 0u;
@@ -101,7 +102,7 @@ void enqueueEdgeNeighbors(Board &board, std::size_t edge) {
         const std::array<std::size_t, 4u> edgeIdx{
             vIdx(board, row, col),
             vIdx(board, row + 1ull, col),
-            hIdx(board, row, col),  
+            hIdx(board, row, col),
             hIdx(board, row, col + 1ull)
         };
 
@@ -115,33 +116,22 @@ void enqueueEdgeNeighbors(Board &board, std::size_t edge) {
                 ++unknowns;
             }
         }
-        
-        if ( ones > 2 || ones + unknowns < 2 ) {
-            for ( std::size_t i{ head + 1ull }; i < board.queue.size(); ++i ) {
-                board.inQueue[board.queue[i]] = 0u;
-            }
-            board.queue.clear();
-
-            return false;
-        }
 
         if ( unknowns > 0 && (ones == 2 || ones + unknowns == 2) ) {
             const std::int8_t fill{ static_cast<std::int8_t>(ones == 2 ? 0 : 1) };
             for ( const std::size_t ei : edgeIdx ) {
                 if ( board.edges[ei] == -1 ) {
                     board.edges[ei] = fill;
-                    if ( path ) {
-                        path->emplace_back(ei);
-                    }
+                    enqueueEdgeNeighbors(board, ei);
                 }
             }
         }
-        board.queue.clear();
-
-        return true;
     }
+
+    board.queue.clear();
 }
 
+/*  ???
 [[nodiscard]] bool testEdge(Board &board, std::size_t edge, std::int8_t val, std::vector<std::size_t> &path) {
     path.clear();
     board.edges[edge] = val;
@@ -155,6 +145,7 @@ void enqueueEdgeNeighbors(Board &board, std::size_t edge) {
 
     return ok;
 }
+*/
 
 void setTileEdges(Board& board, std::size_t row, std::size_t col, std::int8_t up, std::int8_t down, std::int8_t left, std::int8_t right) {
     board.edges[vIdx(board, row, col)]        = up;
@@ -195,7 +186,7 @@ void setTileEdges(Board& board, std::size_t row, std::size_t col, std::int8_t up
     const std::size_t totalEdges{ board.rows * (board.cols + 1ull) + (board.rows + 1ull) * board.cols };
 
     board.edges.assign(totalEdges, -1);
-    board.inQueue.assign(board.rows, 0u);
+    board.inQueue.assign(board.rows * board.cols, 0u);
 
     for ( std::size_t row{}; row < board.rows; ++row ) {
         board.edges[hIdx(board, row, 0ull)]       = 0;
@@ -249,44 +240,13 @@ void setTileEdges(Board& board, std::size_t row, std::size_t col, std::int8_t up
     if ( board.rows == 0ull || board.cols == 0ull ) {
         return 0ull;
     }
-    if ( !propagate(board, nullptr) ) {
-        return 0ull;
-    }
 
-    std::vector<std::size_t> path;
-    
-    bool progress{ true };
-    while ( progress ) {
-        progress = false;
-
-        for ( std::size_t edge{}; edge < board.edges.size(); ++edge ) {
-            if ( board.edges[edge] != -1 ) {
-                continue;
-            }
-
-            if ( !testEdge(board, edge, 1, path) ) {
-                board.edges[edge] = 0;
-                enqueueEdgeNeighbors(board, edge);
-                if ( !propagate(board, nullptr) ) {
-                    return 0ull;
-                }
-                progress = true;
-            }
-            else if ( !testEdge(board, edge, 0, path) ) {
-                board.edges[edge] = 1;
-                enqueueEdgeNeighbors(board, edge);
-                if ( !propagate(board, nullptr) ) {
-                    return 0ull;
-                }
-                progress = true;
-            }
-        }
-    }
+    propagate(board);
 
     std::uint64_t total{};
     for ( std::size_t row{}; row < board.rows; ++row ) {
         for ( std::size_t col{}; col < board.cols; ++col ) {
-            if ( board.grid[row][col] == '#') {
+            if ( board.grid[row][col] == '#' ) {
                 continue;
             }
 
@@ -296,14 +256,13 @@ void setTileEdges(Board& board, std::size_t row, std::size_t col, std::int8_t up
                 board.edges[hIdx(board, row, col)],
                 board.edges[hIdx(board, row, col + 1ull)]
             )};
-            const std::uint64_t factor{1ull + row + 1000ull * col};
+            const std::uint64_t factor{ 1ull + row + 1000ull * col };
 
             total += base * factor;
         }
     }
 
     return total;
-
 }
 
 
