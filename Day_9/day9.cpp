@@ -32,6 +32,7 @@
 
 
 
+
 struct Board {
     std::size_t                   rows{};
     std::size_t                   cols{};
@@ -88,7 +89,115 @@ void enqueueEdgeNeighbors(Board &board, std::size_t edge) {
 }
 
 
-void propagate(Board &board) {
+struct LinkUndo {
+    std::size_t u{};
+    std::size_t v{};
+    std::size_t a{};
+    std::size_t b{};
+    std::size_t oldEndA{};
+    std::size_t oldEndB{};
+    std::size_t oldLenA{};
+    std::size_t oldLenB{};
+    bool        closedLoop{};
+};
+
+struct LoopState {
+    bool                       active{};
+    std::size_t                totalTraces{};
+    std::vector<std::uint8_t>  deg{};
+    std::vector<std::size_t>   otherEnd{};
+    std::vector<std::size_t>   compLen{};
+    std::vector<std::size_t>   edgePath{};
+    std::vector<LinkUndo>      linkPath{};
+};
+
+
+[[nodiscard]] bool linkCells(LoopState &state, std::size_t u, std::size_t v) {
+    if ( state.deg[u] >= 2u || state.deg[v] >= 2u ) {
+        return false;
+    }
+
+    const std::size_t a{ state.otherEnd[u] };
+    const std::size_t b{ state.otherEnd[v] };
+    const bool closedLoop{ a == v };
+
+    if ( closedLoop && state.compLen[u] < state.totalTraces ) {
+        return false;
+    }
+
+    state.linkPath.push_back({
+        .u{ u },
+        .v{ v },
+        .a{ a },
+        .b{ b },
+        .oldEndA{ state.otherEnd[a] },
+        .oldEndB{ state.otherEnd[b] },
+        .oldLenA{ state.compLen[a] },
+        .oldLenB{ state.compLen[b] },
+        .closedLoop{ closedLoop }
+    });
+
+    ++state.deg[u];
+    ++state.deg[v];
+
+    if ( !closedLoop ) {
+        const std::size_t mergedLen{ state.compLen[a] + state.compLen[b] };
+        state.otherEnd[a] = b;
+        state.otherEnd[b] = a;
+        state.compLen[a]  = mergedLen;
+        state.compLen[b]  = mergedLen;
+    }
+
+    return true;
+}
+
+[[nodiscard]] bool linkEdge(LoopState &state, const Board &board, std::size_t edge) {
+    const std::size_t hCount{ board.rows * (board.cols + 1ull) };
+    if ( edge < hCount ) {
+        const std::size_t row{ edge / (board.cols + 1ull) };
+        const std::size_t col{ edge % (board.cols + 1ull) };
+        if ( col == 0ull || col == board.cols ) {
+            return false;
+        }
+
+        return linkCells(state, row * board.cols + (col - 1ull), row * board.cols + col);
+    }
+
+    const std::size_t vEdge{ edge - hCount };
+    const std::size_t row{ vEdge / board.cols };
+    const std::size_t col{ vEdge % board.cols };
+    if ( row == 0ull || row == board.rows ) {
+        return false;
+    }
+
+    return linkCells(state, (row - 1ull) * board.cols + col, row * board.cols + col);
+}
+
+void undoTo(Board &board, LoopState &state, std::size_t edgeMark, std::size_t linkMark) {
+    while ( state.linkPath.size() > linkMark ) {
+        const LinkUndo undo{ state.linkPath.back() };
+        state.linkPath.pop_back();
+
+        --state.deg[undo.u];
+        --state.deg[undo.v];
+        if ( !undo.closedLoop ) {
+            state.otherEnd[undo.a] = undo.oldEndA;
+            state.otherEnd[undo.b] = undo.oldEndB;
+            state.compLen[undo.a]  = undo.oldLenA;
+            state.compLen[undo.b]  = undo.oldLenB;
+        }
+    }
+
+    while ( state.edgePath.size() > edgeMark ) {
+        const std::size_t edge{ state.edgePath.back() };
+        state.edgePath.pop_back();
+        board.edges[edge] = -1;
+    }
+}
+
+
+
+[[nodiscard]] bool propagate(Board &board, LoopState &state) {
     for ( std::size_t head{}; head < board.queue.size(); ++head ) {
         const std::size_t idx{ board.queue[head] };
         board.inQueue[idx] = 0u;
@@ -117,11 +226,30 @@ void propagate(Board &board) {
             }
         }
 
+        if ( state.active && (ones > 2 || ones + unknowns < 2) ) {
+            for ( std::size_t i{ head + 1ull }; i < board.queue.size(); ++i ) {
+                board.inQueue[board.queue[i]] = 0u;
+            }
+            board.queue.clear();
+
+            return false;
+        }
+
         if ( unknowns > 0 && (ones == 2 || ones + unknowns == 2) ) {
             const std::int8_t fill{ static_cast<std::int8_t>(ones == 2 ? 0 : 1) };
             for ( const std::size_t ei : edgeIdx ) {
                 if ( board.edges[ei] == -1 ) {
                     board.edges[ei] = fill;
+                    if ( state.active ) {
+                        state.edgePath.emplace_back(ei);
+                        if ( fill == 1 && !linkEdge(state, board, ei) ) {
+                            for ( std::size_t i{ head + 1ull }; i < board.queue.size(); ++i ) {
+                                board.inQueue[board.queue[i]] = 0u;
+                            }
+                            board.queue.clear();
+                            return false;
+                        }
+                    }
                     enqueueEdgeNeighbors(board, ei);
                 }
             }
@@ -129,7 +257,14 @@ void propagate(Board &board) {
     }
 
     board.queue.clear();
+    return true;
 }
+
+void propagate(Board &board) {
+    LoopState unused{};
+    (void)propagate(board, unused);
+}
+
 
 /*  ???
 [[nodiscard]] bool testEdge(Board &board, std::size_t edge, std::int8_t val, std::vector<std::size_t> &path) {
@@ -236,12 +371,111 @@ void setTileEdges(Board& board, std::size_t row, std::size_t col, std::int8_t up
 }
 
 
-[[nodiscard]] std::uint64_t getPrintTime(Board &board) {
+[[nodiscard]] std::size_t pickBranch(const Board &board) noexcept {
+    std::size_t bestEdge{ board.edges.size() };
+    std::int64_t bestUnknowns{ 5 };
+
+    for ( std::size_t row{}; row < board.rows; ++row ) {
+        for ( std::size_t col{}; col < board.cols; ++col ) {
+            if ( board.grid[row][col] == '#' ) {
+                continue;
+            }
+
+            const std::array<std::size_t, 4u> edgeIdx{
+                vIdx(board, row, col),
+                vIdx(board, row + 1ull, col),
+                hIdx(board, row, col),
+                hIdx(board, row, col + 1ull)
+            };
+
+            std::int64_t unknowns{};
+            std::size_t firstUnknown{ board.edges.size() };
+            for ( const std::size_t ei : edgeIdx ) {
+                if ( board.edges[ei] == -1 ) {
+                    if ( firstUnknown == board.edges.size() ) {
+                        firstUnknown = ei;
+                    }
+                    ++unknowns;
+                }
+            }
+
+            if ( unknowns == 2 ) {
+                return firstUnknown;
+            }
+            if ( unknowns > 0 && unknowns < bestUnknowns ) {
+                bestUnknowns = unknowns;
+                bestEdge = firstUnknown;
+            }
+        }
+    }
+
+    return bestEdge;
+}
+
+
+[[nodiscard]] bool dfs(Board &board, LoopState &state) {
+    const std::size_t edge{ pickBranch(board) };
+    if ( edge == board.edges.size() ) {
+        return true;
+    }
+
+    for ( const std::int8_t val : {std::int8_t{1}, std::int8_t{0}} ) {
+        const std::size_t edgeMark{ state.edgePath.size() };
+        const std::size_t linkMark{ state.linkPath.size() };
+
+        board.edges[edge] = val;
+        state.edgePath.emplace_back(edge);
+
+        bool ok{ val == 0 || linkEdge(state, board, edge) };
+        if ( ok ) {
+            enqueueEdgeNeighbors(board, edge);
+            ok = propagate(board, state);
+        }
+
+        if ( ok && dfs(board, state) ) {
+            return true;
+        }
+
+        undoTo(board, state, edgeMark, linkMark);
+    }
+
+    return false;
+}
+
+
+[[nodiscard]] std::uint64_t getPrintTime(Board &board, bool fullCircuit = false) {
     if ( board.rows == 0ull || board.cols == 0ull ) {
         return 0ull;
     }
 
-    propagate(board);
+    if ( !fullCircuit ) {
+        propagate(board);
+    }
+    else {
+        const std::size_t cellCount{ board.rows * board.cols };
+        LoopState state;
+        state.active = true;
+        state.deg.assign(cellCount, 0u);
+        state.otherEnd.resize(cellCount);
+        state.compLen.assign(cellCount, 1ull);
+
+        for ( std::size_t i{}; i < cellCount; ++i ) {
+            state.otherEnd[i] = i;
+            if ( board.grid[i / board.cols][i % board.cols] != '#' ) {
+                ++state.totalTraces;
+            }
+        }
+
+        for ( std::size_t edge{}; edge < board.edges.size(); ++edge ) {
+            if ( board.edges[edge] == 1 && !linkEdge(state, board, edge) ) {
+                return 0ull;
+            }
+        }
+
+        if ( !dfs(board, state) ) {
+            return 0ull;
+        }
+    }
 
     std::uint64_t total{};
     for ( std::size_t row{}; row < board.rows; ++row ) {
@@ -281,10 +515,10 @@ int main([[maybe_unused]] int argc, char *argv[]) {
     Board board{parseGrid(*chars)};
 
     const auto part1{ getPrintTime(board) };
-    // const auto part2{  };
+    const auto part2{ getPrintTime(board, true) };
 
     std::cout << part1 << "\n";
-    // std::cout << part2 << "\n";
+    std::cout << part2 << "\n";
 
     return 0;
 }
