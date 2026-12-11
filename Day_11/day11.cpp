@@ -157,6 +157,111 @@ struct Instruction {
 }
 
 
+struct Interval {
+    std::int64_t lo{};
+    std::int64_t hi{};
+};
+
+
+[[nodiscard]] std::uint64_t countLocations(const std::vector<Instruction> &program, std::int64_t target) {
+    std::vector<Interval> intervals{ {target, target} };
+    std::vector<Interval> falseBranch;
+    std::vector<Interval> trueBranch;
+    std::vector<Interval> merged;
+
+    auto pushMerged = [&](Interval iv) {
+        if ( !merged.empty() && iv.lo <= merged.back().hi + 1 ) {
+            merged.back().hi = std::max(merged.back().hi, iv.hi);
+        }
+        else {
+            merged.emplace_back(iv);
+        }
+    };
+
+    for ( auto it{ program.rbegin() }; it != program.rend(); ++it ) {
+        const Instruction &instr{ *it };
+        falseBranch.clear();
+        trueBranch.clear();
+        merged.clear();
+
+        for ( const Interval &iv : intervals ) {
+            switch ( instr.cond ) {
+                case Cond::None:
+                    break;
+                case Cond::Less:
+                    if ( const std::int64_t flo{ std::max(iv.lo, instr.y) }; flo <= iv.hi ) {
+                        falseBranch.emplace_back(flo, iv.hi);
+                    }
+                    break;
+                case Cond::Greater:
+                    if ( const std::int64_t fhi{ std::min(iv.hi, instr.y) }; iv.lo <= fhi ) {
+                        falseBranch.emplace_back(iv.lo, fhi);
+                    }
+                    break;
+            }
+
+            std::int64_t tlo{};
+            std::int64_t thi{};
+            switch ( instr.op ) {
+                case Op::Add:
+                    tlo = iv.lo - instr.x;
+                    thi = iv.hi - instr.x;
+                    break;
+                case Op::Sub:
+                    tlo = instr.x - iv.hi;
+                    thi = instr.x - iv.lo;
+                    break;
+            }
+
+            switch ( instr.cond ) {
+                case Cond::None:
+                    break;
+                case Cond::Less:
+                    thi = std::min(thi, instr.y - 1);
+                    break;
+                case Cond::Greater:
+                    tlo = std::max(tlo, instr.y + 1);
+                    break;
+            }
+
+            if ( tlo <= thi ) {
+                trueBranch.emplace_back(tlo, thi);
+            }
+        }
+
+        if ( instr.op == Op::Sub ) {
+            std::reverse(trueBranch.begin(), trueBranch.end());
+        }
+
+        std::size_t i{};
+        std::size_t j{};
+        while ( i < falseBranch.size() && j < trueBranch.size() ) {
+            if ( falseBranch[i].lo <= trueBranch[j].lo ) {
+                pushMerged(falseBranch[i++]);
+            }
+            else {
+                pushMerged(trueBranch[j++]);
+            }
+        }
+        while ( i < falseBranch.size() ) {
+            pushMerged(falseBranch[i++]);
+        }
+        while ( j < trueBranch.size() ) {
+            pushMerged(trueBranch[j++]);
+        }
+
+        intervals.swap(merged);
+    }
+
+    std::uint64_t total{};
+    for ( const Interval &iv : intervals ) {
+        total += static_cast<std::uint64_t>(iv.hi) - static_cast<std::uint64_t>(iv.lo) + 1ull;
+    }
+
+    return total;
+}
+
+
 
 constexpr std::int64_t ITEM_NUMBER{ 2026 };
 
@@ -171,8 +276,10 @@ int main([[maybe_unused]] int argc, char *argv[]) {
 
     const std::vector<Instruction> program{ parseProgram(*chars) };
     const auto part1{ run(program, ITEM_NUMBER) };
+    const auto part2{ countLocations(program, ITEM_NUMBER) };
 
     std::cout << part1 << "\n";
+    std::cout << part2 << "\n";
 
     return 0;
 }
